@@ -865,11 +865,31 @@
     return true;
   }
 
+  function pickDialogPaneSize() {
+    const availW = Number(global.screen?.availWidth) || 0;
+    const availH = Number(global.screen?.availHeight) || 0;
+    // 留出足够的上下边距（>= 220px），避免 Linux 下独立弹窗底部触碰系统 Dock 栏导致 Dock 浮上和抢焦点。
+    const width = availW > 520 ? Math.min(440, availW - 120) : 420;
+    const height = availH > 560 ? Math.max(440, Math.min(540, availH - 220)) : 520;
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+
+  function isDialogPaneLive(app) {
+    try {
+      const key = global.WpsAiQuoteSelection?.LIVE_KEY || "lingxi_ai_quote_live_v1";
+      const raw = readStorageItem(app || getApplicationSync(), key) || global.localStorage?.getItem(key) || "";
+      if (!raw) return false;
+      const live = JSON.parse(raw);
+      return Boolean(live && live.mode === "dialog" && Date.now() - Number(live.ts || 0) < 3000);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function openTaskPaneAsDialogWithApp(app) {
     const url = `${getUrlPath()}/taskpane.html?pane=dialog`;
     const title = "灵犀AI";
-    const width = Math.round(420 * (global.devicePixelRatio || 1));
-    const height = Math.round(720 * (global.devicePixelRatio || 1));
+    const { width, height } = pickDialogPaneSize();
     // CreateTaskPane 路径已经做过保存校验；这里 fallback 到 ShowDialog 也补一道，避免漏判
     {
       const chk = checkActiveDocSavedForAdapter(app);
@@ -878,6 +898,11 @@
         try { alert(chk.hint); } catch (e) {}
         return true;
       }
+    }
+    if (isDialogPaneLive(app)) {
+      traceStatic("adapter.openDialog.reuse-live", url);
+      debugLog("openTaskPaneAsDialog.reuse-live", { url, width, height });
+      return true;
     }
     if (app && typeof app.ShowDialog === "function") {
       traceStatic("adapter.openDialog.app", url);
@@ -1002,12 +1027,7 @@
     if (global.wps && typeof global.wps.ribbonUI !== "object") {
       global.wps.ribbonUI = ribbonUI;
     }
-    const targetRibbonUI = app?.ribbonUI || global.wps?.ribbonUI;
-    if (targetRibbonUI?.ActivateTab) {
-      setTimeout(() => {
-        try { targetRibbonUI.ActivateTab("wpsAiTab"); } catch (e) { /* not active doc */ }
-      }, 300);
-    }
+    // 保持 WPS 默认的第一个「开始」标签为激活状态，不在加载时自动切到灵犀AI标签。
     return true;
   }
 
@@ -1036,7 +1056,7 @@
       // 切到浮动：给一个看得见 resize handle 的初始尺寸，并居中到屏幕。
       // docked 状态 Width 决定的是固定一侧宽度，不动 Height/Left/Top
       if (dock === 4) {
-        const W = 480, H = 720;
+        const { width: W, height: H } = pickDialogPaneSize();
         try { if ("Width" in pane) pane.Width = W; } catch (e) {}
         try { if ("Height" in pane) pane.Height = H; } catch (e) {}
         // 屏幕中央：WPS pane.Left/Top 通常是相对桌面的绝对屏幕坐标
@@ -1044,7 +1064,7 @@
           const sw = (global.screen && global.screen.availWidth) || 1920;
           const sh = (global.screen && global.screen.availHeight) || 1080;
           if ("Left" in pane) pane.Left = Math.max(0, Math.round((sw - W) / 2));
-          if ("Top" in pane) pane.Top = Math.max(0, Math.round((sh - H) / 2));
+          if ("Top" in pane) pane.Top = Math.max(40, Math.round((sh - H) / 2));
         } catch (e) { /* 不支持 Left/Top 就忍了 */ }
       }
       return true;

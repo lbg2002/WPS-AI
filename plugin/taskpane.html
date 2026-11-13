@@ -1827,9 +1827,16 @@
               </select>
               <input id="selectionPreviewCustomLanguageInput" class="selection-preview-custom-language hidden" type="text" placeholder="输入目标语言或风格，例如：繁体中文 / 商务英文" />
             </div>
-            <label id="selectionPreviewInstructionLabel" class="selection-preview-label" for="selectionPreviewInstructionInput">要求</label>
-            <textarea id="selectionPreviewInstructionInput" class="selection-preview-instruction-input" rows="8" placeholder="可选。比如：更正式、保留专业术语、语气更自然。"></textarea>
-            <p id="selectionPreviewTip" class="selection-preview-tip">修改要求可以留空，AI 会按默认规则处理。</p>
+            <details id="selectionPreviewPromptDetails" class="selection-preview-prompt-details">
+              <summary class="selection-preview-prompt-summary">
+                <span id="selectionPreviewInstructionLabel" class="selection-preview-label">要求</span>
+                <span class="selection-preview-prompt-hint">可选，点击展开补充要求</span>
+              </summary>
+              <div class="selection-preview-prompt-content">
+                <textarea id="selectionPreviewInstructionInput" class="selection-preview-instruction-input" rows="3" placeholder="可选。比如：更正式、保留专业术语、语气更自然。"></textarea>
+                <p id="selectionPreviewTip" class="selection-preview-tip">修改要求可以留空，AI 会按默认规则处理。</p>
+              </div>
+            </details>
           </aside>
           <section class="selection-preview-main">
             <div id="selectionPreviewLoading" class="selection-preview-loading hidden">

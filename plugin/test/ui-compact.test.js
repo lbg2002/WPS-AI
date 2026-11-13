@@ -58,6 +58,18 @@ test("model list redraw preserves footer button and click handler", () => {
   assert.match(html, /id="refreshModelsBtn"[\s\S]*?<span>刷新模型列表<\/span>/);
 });
 
+test("selection preview collapses prompt requirement by default and fills panel cleanly", () => {
+  const detailsIdx = indexOfUniqueId("selectionPreviewPromptDetails");
+  const labelIdx = indexOfUniqueId("selectionPreviewInstructionLabel");
+  const inputIdx = indexOfUniqueId("selectionPreviewInstructionInput");
+  const compareIdx = indexOfUniqueId("selectionPreviewCompare");
+  assert.ok(detailsIdx > 0 && labelIdx > detailsIdx && inputIdx > labelIdx && compareIdx > inputIdx);
+  const detailsTag = html.slice(detailsIdx - 10, html.indexOf(">", detailsIdx) + 1);
+  assert.doesNotMatch(detailsTag, /\bopen\b/, "prompt requirement details should be collapsed by default");
+  assert.match(css, /#selectionPreviewModal[\s\S]*?padding:\s*0/);
+  assert.match(app, /els\.selectionPreviewPromptDetails\.open\s*=\s*Boolean\(userInstruction\.trim\(\)\)/);
+});
+
 test("large browser scripts still parse after compact UI changes", () => {
   assert.doesNotThrow(() => new vm.Script(app, { filename: "app.js" }));
 });

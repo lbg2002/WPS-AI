@@ -2,7 +2,7 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
   <ribbon startFromScratch="false">
     <tabs>
-      <tab id="wpsAiTab" label="Lingxi AI" getLabel="GetLabel_tab_wpsAiTab" 	insertBeforeMso="TabHome">
+      <tab id="wpsAiTab" label="Lingxi AI" getLabel="GetLabel_tab_wpsAiTab">
         <group id="lingxiCore" label="Lingxi AI" getLabel="GetLabel_group_lingxiCore">
           <button id="openWpsAiPane" label="Open Lingxi AI" getLabel="GetLabel_openWpsAiPane" size="large" image="images/ai.png" onAction="OnAction_openWpsAiPane" getImage="GetImage_openWpsAiPane" getVisible="OnGetVisible" getEnabled="OnGetEnabled"/>
           <button id="openWpsAiDocked" label="Docked panel" getLabel="GetLabel_openWpsAiDocked" size="normal" image="images/ai.png" onAction="OnAction_openWpsAiDocked" getImage="GetImage_openWpsAiDocked" getEnabled="OnGetEnabled"/>

@@ -416,7 +416,7 @@
       // 选区翻译/优化预览
       "selectionPreviewModal", "selectionPreviewTitle", "selectionPreviewCloseBtn", "selectionPreviewMeta",
       "selectionPreviewTranslateControls", "selectionPreviewLanguageSelect", "selectionPreviewCustomLanguageInput",
-      "selectionPreviewInstructionLabel", "selectionPreviewInstructionInput", "selectionPreviewTip",
+      "selectionPreviewPromptDetails", "selectionPreviewInstructionLabel", "selectionPreviewInstructionInput", "selectionPreviewTip",
       "selectionPreviewLoading", "selectionPreviewOriginal", "selectionPreviewResult", "selectionPreviewDiff",
       "selectionPreviewRegenerateBtn", "selectionPreviewToggleDiffBtn", "selectionPreviewCopyBtn", "selectionPreviewCancelBtn", "selectionPreviewReplaceBtn",
       "selectionPreviewCompare",
@@ -640,7 +640,9 @@
       const mod = global.WpsAiQuoteSelection;
       const mode = new URLSearchParams(location.search).get("pane") === "dialog" ? "dialog" : "docked";
       if (global.WpsAiAddon.getPreferredPaneMode(app) !== mode) return;
-      storage.setItem(mod.LIVE_KEY, JSON.stringify({ mode, ts: Date.now() }));
+      const livePayload = JSON.stringify({ mode, ts: Date.now() });
+      storage.setItem(mod.LIVE_KEY, livePayload);
+      try { global.localStorage?.setItem(mod.LIVE_KEY, livePayload); } catch (e) {}
       const queue = mod.readQueue(storage);
       const remaining = [];
       let changed = false;
@@ -1226,10 +1228,16 @@
       if (imeDebug()) console.info("[lingxi-ime]", kind, info);
     };
     const release = () => {
-      if (imeComposing || imeDisableFocusRelease()) {
-        logIme("release-skipped", { composing: imeComposing, disabled: imeDisableFocusRelease() });
+      if (imeComposing || imeDisableFocusRelease() || doc.hidden) {
+        logIme("release-skipped", { composing: imeComposing, disabled: imeDisableFocusRelease(), hidden: !!doc.hidden });
         return false;
       }
+      try {
+        const isDialogPane = new URLSearchParams(global.location?.search || "").get("pane") === "dialog";
+        if (!isDialogPane && !isAnyDialogWindow() && global.WpsAiAddon?.getPreferredPaneMode?.() === "dialog") {
+          return false;
+        }
+      } catch (e) {}
       let ok = false;
       // 跨平台尽力：CommandBars.ReleaseFocus 在 Windows / Linux 桌面版 WPS 上有，但不同平台 app 对象
       // 的取法不一（有时 getApplicationSync 拿到的那个没挂 CommandBars）。逐个候选 app 都试一遍，
@@ -1430,6 +1438,8 @@
     onDoc("focusin", (ev) => {
       if (!isEditable(ev.target)) return;
       logIme("focusin", { target: ev.target.id || ev.target.tagName });
+      // Linux 下若用户尚未点击过面板（如独立弹窗刚弹出），不在程序化 focusin 时调用 ReleaseFocus 抢走主文档键盘焦点。
+      if (preferInlineWpsDialogs() && lastPointerReleaseAt === 0) return;
       // pointerdown 已让出 OS 焦点时，不再重复 ReleaseFocus，减少 IME context 被重置。
       if (!imeComposing && Date.now() - lastPointerReleaseAt >= 250) release();
     }, true);
@@ -8090,8 +8100,12 @@
     applySelectionPreviewModeUi(intent);
     // tone / documentRewrite / documentReport 流的 payload.instruction 是预设要求（拼在 system prompt 里），不预填到 textarea；
     // 翻译/优化流时 instruction 是用户上次写的补充要求，正常回填。
+    const userInstruction = presetIntents.includes(intent) ? "" : String(payload?.instruction || "");
     if (els.selectionPreviewInstructionInput) {
-      els.selectionPreviewInstructionInput.value = presetIntents.includes(intent) ? "" : String(payload?.instruction || "");
+      els.selectionPreviewInstructionInput.value = userInstruction;
+    }
+    if (els.selectionPreviewPromptDetails) {
+      els.selectionPreviewPromptDetails.open = Boolean(userInstruction.trim());
     }
     if (els.selectionPreviewLanguageSelect && intent === "translate") {
       const lang = String(payload?.targetLanguage || "简体中文");
@@ -8674,6 +8688,11 @@
       const custom = els.selectionPreviewLanguageSelect?.value === "custom";
       els.selectionPreviewCustomLanguageInput?.classList.toggle("hidden", !custom);
       if (custom) els.selectionPreviewCustomLanguageInput?.focus?.();
+    });
+    els.selectionPreviewPromptDetails?.addEventListener("toggle", () => {
+      if (els.selectionPreviewPromptDetails?.open) {
+        els.selectionPreviewInstructionInput?.focus?.();
+      }
     });
     els.selectionPreviewModal?.addEventListener("click", (ev) => {
       if (ev.target === els.selectionPreviewModal) closeSelectionPreviewModal(true);
@@ -16540,6 +16559,11 @@
   }
 
   async function consumePendingAction() {
+    if (isAnyDialogWindow() || isConversationsDialog) return;
+    try {
+      const paneMode = new URLSearchParams(global.location?.search || "").get("pane") === "dialog" ? "dialog" : "docked";
+      if (paneMode === "docked" && global.WpsAiAddon?.getPreferredPaneMode?.() === "dialog") return;
+    } catch (e) {}
     const storage = await getPluginStorage();
     if (!storage?.getItem) return;
     let raw = "";
@@ -16720,6 +16744,21 @@
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) consumePendingAction();
     });
+    try {
+      const isDialogPane = new URLSearchParams(global.location?.search || "").get("pane") === "dialog";
+      if (isDialogPane) {
+        const clearLive = () => {
+          const key = global.WpsAiQuoteSelection?.LIVE_KEY || "lingxi_ai_quote_live_v1";
+          try { global.localStorage?.removeItem(key); } catch (e) {}
+          try {
+            const app = global.WpsAiAddon?.getApplicationSync?.();
+            app?.PluginStorage?.setItem?.(key, "");
+          } catch (e) {}
+        };
+        global.addEventListener("pagehide", clearLive);
+        global.addEventListener("beforeunload", clearLive);
+      }
+    } catch (e) {}
   }
 
   // ===== HTML 模板预览 modal =====

@@ -2,7 +2,7 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
   <ribbon startFromScratch="false">
     <tabs>
-      <tab id="wpsAiTab" label="灵犀AI" getLabel="GetLabel_tab_wpsAiTab" 	insertBeforeMso="TabHome">
+      <tab id="wpsAiTab" label="灵犀AI" getLabel="GetLabel_tab_wpsAiTab">
         <group id="lingxiCore" label="灵犀AI" getLabel="GetLabel_group_lingxiCore">
           <button id="openWpsAiPane" label="打开灵犀AI" getLabel="GetLabel_openWpsAiPane" size="large" image="images/ai.png" onAction="OnAction_openWpsAiPane" getImage="GetImage_openWpsAiPane" getVisible="OnGetVisible" getEnabled="OnGetEnabled"/>
           <button id="openWpsAiDocked" label="右侧面板" getLabel="GetLabel_openWpsAiDocked" size="normal" image="images/ai.png" onAction="OnAction_openWpsAiDocked" getImage="GetImage_openWpsAiDocked" getEnabled="OnGetEnabled"/>

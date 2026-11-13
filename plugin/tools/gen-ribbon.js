@@ -162,10 +162,9 @@ function buildRibbon(host, qa, translate) {
   lines.push('<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">');
   lines.push('  <ribbon startFromScratch="false">');
   lines.push('    <tabs>');
-  // 所有四个宿主都把灵犀AI 插在"开始"前面。WPS Office 主程序里 wps/et/wpp/PDF 阅读模式
-  // 的"开始"标签 mso id 统一是 TabHome（早期排查 PDF 不显示其实是 serve-permanent
-  // 的 /pdf/* 路由 404 导致的，跟 anchor 无关）。
-  lines.push(`      <tab id="wpsAiTab" label="${escapeXml(tr("灵犀AI"))}" getLabel="${labelCallbackName("tab.wpsAiTab")}" 	insertBeforeMso="TabHome">`);
+  // 默认不设 insertBeforeMso="TabHome"，让灵犀AI 标签排在 WPS 原生标签（如「工具」）之后，
+  // 保持「开始」作为第一个标签。
+  lines.push(`      <tab id="wpsAiTab" label="${escapeXml(tr("灵犀AI"))}" getLabel="${labelCallbackName("tab.wpsAiTab")}">`);
 
   // 主入口 group：「打开灵犀AI」 + PPT 宿主额外的「PPT 风格」「统一风格」按钮
   lines.push(`        <group id="lingxiCore" label="${escapeXml(tr("灵犀AI"))}" getLabel="${labelCallbackName("group.lingxiCore")}">`);

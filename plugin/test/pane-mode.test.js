@@ -23,6 +23,7 @@ for (const host of ["wps", "et", "wpp", "pdf"]) {
     }
     assert.match(xml, /id="openWpsAiDocked" label="右侧面板"/);
     assert.match(xml, /id="openWpsAiDialog" label="独立弹窗"/);
+    assert.doesNotMatch(xml, /insertBeforeMso="TabHome"/, "wpsAiTab should appear after built-in tabs instead of before TabHome");
   });
 }
 
@@ -45,6 +46,7 @@ test("Linux display mode defaults to docked while retaining dialog fallback", ()
   assert.match(source, /id === "openWpsAiDocked"/);
   assert.match(source, /id === "openWpsAiDialog"/);
   assert.match(source, /return openTaskPaneAsDialog\(\);/);
+  assert.doesNotMatch(source, /ActivateTab\("wpsAiTab"\)/, "should keep WPS TabHome active on startup");
 });
 
 test("simulated Linux WPS: dock by default, switch to dialog, remember mode, restore dock", () => {
