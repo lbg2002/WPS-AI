@@ -66,11 +66,11 @@ test("selection preview collapses prompt requirement by default and fills panel 
   assert.ok(detailsIdx > 0 && labelIdx > detailsIdx && inputIdx > labelIdx && compareIdx > inputIdx);
   const detailsTag = html.slice(detailsIdx - 10, html.indexOf(">", detailsIdx) + 1);
   assert.doesNotMatch(detailsTag, /\bopen\b/, "prompt requirement details should be collapsed by default");
-  assert.match(css, /#selectionPreviewModal[\s\S]*?padding:\s*0/);
+  assert.match(css, /html:not\(\[class\*="-mode"\]\)\s*#selectionPreviewModal[\s\S]*?top:\s*46px/);
   assert.match(app, /els\.selectionPreviewPromptDetails\.open\s*=\s*Boolean\(userInstruction\.trim\(\)\)/);
 });
 
-test("standalone dialog provides top-right pin button and X11 dialog controller", () => {
+test("standalone dialog provides top-right pin button and X11 dialog controller without throwing on nested close buttons", () => {
   const settingsBtnIdx = indexOfUniqueId("openSettingsModalBtn");
   const tabPinBtnIdx = indexOfUniqueId("windowPinBtn");
   const previewPinBtnIdx = indexOfUniqueId("selectionPreviewPinBtn");
@@ -79,9 +79,11 @@ test("standalone dialog provides top-right pin button and X11 dialog controller"
   assert.ok(previewPinBtnIdx > 0 && previewPinBtnIdx < previewCloseBtnIdx, "selectionPreviewPinBtn should sit to the left of selectionPreviewCloseBtn");
   assert.match(css, /\.window-pin-btn\.active/);
   assert.match(app, /function initWindowPinControls\(/);
+  assert.match(app, /closeBtn\.parentNode\.insertBefore\(clone,\s*closeBtn\)/);
+  assert.doesNotMatch(app, /header\.insertBefore\(clone,\s*closeBtn\)/);
   const serveSrc = fs.readFileSync(path.join(root, "tools/serve-permanent.js"), "utf8");
   assert.match(serveSrc, /\/window-ctl/);
-  assert.match(serveSrc, /XSetTransientForHint/);
+  assert.match(serveSrc, /XA_WM_CLASS/);
 });
 
 test("large browser scripts still parse after compact UI changes", () => {

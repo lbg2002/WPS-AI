@@ -140,8 +140,8 @@ async function configureLinuxDialogWindow(options = {}) {
   const targetMainWid = (mainWps && mainWps.wid) || "0x0";
   const targetPid = (mainWps && mainWps.pid) || 0;
 
-  // 使用 libX11 直接写入准确的 XA_WINDOW / XA_WM_HINTS / XA_STRING / XA_CARDINAL 原子类型，
-  // 从而让 Mutter 与 GNOME Shell WindowTracker 将弹窗识别为主 WPS 窗口的附属弹窗（不出现第二个 WPS 图标，也不触发 Dock 浮起）。
+  // 使用 libX11 直接对齐 WM_CLASS / WM_CLIENT_LEADER / _NET_WM_PID 到主 WPS 窗口，
+  // 保持独立窗口完整交互与自由缩放行为，同时让 GNOME Shell / Ubuntu Dock 识别为同一 WPS 应用（保持 Dock 自动隐藏）。
   const pyScript = [
     "import ctypes, sys",
     "x11 = ctypes.CDLL('libX11.so.6')",
@@ -150,34 +150,26 @@ async function configureLinuxDialogWindow(options = {}) {
     "x11.XInternAtom.restype = ctypes.c_ulong",
     "x11.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]",
     "x11.XDeleteProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]",
-    "x11.XSetTransientForHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]",
     "dpy = x11.XOpenDisplay(None)",
     "if not dpy: sys.exit(1)",
-    "XA_CARDINAL, XA_STRING, XA_WINDOW, XA_WM_HINTS, XA_WM_CLASS, XA_WM_TRANSIENT_FOR = 6, 31, 33, 35, 67, 68",
+    "XA_CARDINAL, XA_STRING, XA_WINDOW, XA_WM_CLASS, XA_WM_TRANSIENT_FOR = 6, 31, 33, 67, 68",
     "a_leader = x11.XInternAtom(dpy, b'WM_CLIENT_LEADER', 0)",
     "a_pid = x11.XInternAtom(dpy, b'_NET_WM_PID', 0)",
     "res_name = sys.argv[1].encode('utf-8')",
     "res_class = sys.argv[2].encode('utf-8')",
     "leader_wid = int(sys.argv[3], 16)",
-    "main_wid = int(sys.argv[4], 16)",
-    "main_pid = int(sys.argv[5])",
-    "pinned = sys.argv[6] == '1'",
+    "main_pid = int(sys.argv[4])",
     "cls_buf = ctypes.create_string_buffer(res_name + b'\\0' + res_class + b'\\0')",
-    "for raw_wid in sys.argv[7:]:",
+    "for raw_wid in sys.argv[5:]:",
     "  wid = int(raw_wid, 16)",
     "  x11.XChangeProperty(dpy, wid, XA_WM_CLASS, XA_STRING, 8, 0, cls_buf, len(res_name) + len(res_class) + 2)",
     "  if leader_wid > 0:",
     "    v_leader = ctypes.c_ulong(leader_wid)",
     "    x11.XChangeProperty(dpy, wid, a_leader, XA_WINDOW, 32, 0, ctypes.byref(v_leader), 1)",
-    "    hints = (ctypes.c_ulong * 9)(0x43, 1, 1, 0, 0, 0, 0, 0, leader_wid)",
-    "    x11.XChangeProperty(dpy, wid, XA_WM_HINTS, XA_WM_HINTS, 32, 0, ctypes.byref(hints), 9)",
     "  if main_pid > 0:",
     "    v_pid = ctypes.c_ulong(main_pid)",
     "    x11.XChangeProperty(dpy, wid, a_pid, XA_CARDINAL, 32, 0, ctypes.byref(v_pid), 1)",
-    "  if pinned and main_wid > 0:",
-    "    x11.XSetTransientForHint(dpy, wid, main_wid)",
-    "  else:",
-    "    x11.XDeleteProperty(dpy, wid, XA_WM_TRANSIENT_FOR)",
+    "  x11.XDeleteProperty(dpy, wid, XA_WM_TRANSIENT_FOR)",
     "x11.XFlush(dpy)",
     "x11.XCloseDisplay(dpy)"
   ].join("\n");
@@ -185,12 +177,12 @@ async function configureLinuxDialogWindow(options = {}) {
   const dialogWidList = dialogWindows.map((w) => w.wid);
   await execFileAsync(
     "python3",
-    ["-c", pyScript, targetResName, targetResClass, targetLeader, targetMainWid, String(targetPid), pinned ? "1" : "0", ...dialogWidList],
+    ["-c", pyScript, targetResName, targetResClass, targetLeader, String(targetPid), ...dialogWidList],
     { env }
   );
 
   for (const d of dialogWindows) {
-    await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", "add,skip_taskbar,skip_pager"], { env });
+    await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", "remove,skip_taskbar,skip_pager"], { env });
     await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", "remove,modal"], { env });
     await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", pinned ? "add,above" : "remove,above"], { env });
     if (action === "raise") {
@@ -436,11 +428,13 @@ function start({ root, staticPort, proxyPort }) {
           setCors(res);
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
           res.end(JSON.stringify(result));
+          logAccess(req, 200, "window-ctl");
         })
         .catch((err) => {
           setCors(res);
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
           res.end(JSON.stringify({ ok: false, pinned: currentWindowPinned, error: String(err && err.message || err) }));
+          logAccess(req, 200, "window-ctl-err");
         });
       return;
     }

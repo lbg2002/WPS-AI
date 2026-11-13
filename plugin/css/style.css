@@ -2613,33 +2613,48 @@ textarea#resultOutput {
   padding: clamp(6px, 1.5vw, 12px);
 }
 
-/* 全幅功能弹窗直接铺满当前面板，消除顶部/底部露出暗黑遮罩造成的「大黑边」 */
-#selectionPreviewModal,
-#formatPreviewModal,
-#settingsModal,
-#materialLibraryModal,
-#htmlPreviewModal,
-#devLogViewerModal {
-  background: var(--panel, #ffffff);
-  backdrop-filter: none;
-  padding: 0;
+/* 面板内嵌子窗口模式（Linux/Mac inline modal）：保留顶部导航栏（含置顶/设置按钮），
+   下方以精致圆角内窗卡片展示更正式预览 / 排版预览 / 服务配置等子页面，既保留面板内多窗口层次感，又避免顶部遮罩黑边 */
+html:not([class*="-mode"]) #selectionPreviewModal,
+html:not([class*="-mode"]) #formatPreviewModal,
+html:not([class*="-mode"]) #settingsModal,
+html:not([class*="-mode"]) #materialLibraryModal,
+html:not([class*="-mode"]) #htmlPreviewModal,
+html:not([class*="-mode"]) #devLogViewerModal,
+html:not([class*="-mode"]) #quickPromptModal {
+  top: 46px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(1px);
+  padding: 4px 8px 8px;
   align-items: stretch;
   justify-content: stretch;
 }
 
-#selectionPreviewModal > .modal-card,
-#formatPreviewModal > .modal-card,
-#settingsModal > .modal-card,
-#materialLibraryModal > .modal-card,
-#htmlPreviewModal > .modal-card,
-#devLogViewerModal > .modal-card {
+html:not([class*="-mode"]) #selectionPreviewModal > .modal-card,
+html:not([class*="-mode"]) #formatPreviewModal > .modal-card,
+html:not([class*="-mode"]) #settingsModal > .modal-card,
+html:not([class*="-mode"]) #materialLibraryModal > .modal-card,
+html:not([class*="-mode"]) #htmlPreviewModal > .modal-card,
+html:not([class*="-mode"]) #devLogViewerModal > .modal-card,
+html:not([class*="-mode"]) #quickPromptModal > .modal-card {
   width: 100%;
   max-width: none;
   height: 100%;
   max-height: 100%;
-  border-radius: 0;
-  border: 0;
-  box-shadow: none;
+  border-radius: 10px;
+  border: 1px solid #d5dce6;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+#settingsModal {
+  z-index: 1100;
+}
+
+#presetPickerModal {
+  z-index: 1500;
 }
 
 .modal-overlay.hidden {
