@@ -22,10 +22,234 @@ const fs = require("fs");
 const path = require("path");
 const url = require("url");
 const os = require("os");
-const { spawn } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const { startProxyHealthMonitor } = require("./proxy-health-monitor.js");
 
 const HOST_PREFIXES = new Set(["wps", "et", "wpp", "pdf"]);
+const WINDOW_PIN_FILE = path.join(os.homedir(), ".lingxi-ai", "window-pinned.txt");
+
+function readWindowPinnedPref() {
+  try {
+    const raw = String(fs.readFileSync(WINDOW_PIN_FILE, "utf8")).trim();
+    if (raw === "0" || raw === "false") return false;
+    if (raw === "1" || raw === "true") return true;
+  } catch (e) {}
+  return true;
+}
+
+function writeWindowPinnedPref(pinned) {
+  try {
+    fs.mkdirSync(path.dirname(WINDOW_PIN_FILE), { recursive: true });
+    fs.writeFileSync(WINDOW_PIN_FILE, pinned ? "1" : "0", "utf8");
+  } catch (e) {}
+}
+
+let currentWindowPinned = readWindowPinnedPref();
+
+function getLinuxX11Env() {
+  const env = Object.assign({}, process.env);
+  if (!env.DISPLAY) env.DISPLAY = ":0";
+  if (!env.XAUTHORITY || !fs.existsSync(env.XAUTHORITY)) {
+    try {
+      const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
+      const runDir = `/run/user/${uid}`;
+      if (fs.existsSync(runDir)) {
+        const files = fs.readdirSync(runDir);
+        const mutterAuth = files.find((f) => f.startsWith(".mutter-Xwaylandauth."));
+        if (mutterAuth) {
+          env.XAUTHORITY = path.join(runDir, mutterAuth);
+        } else if (fs.existsSync(path.join(runDir, "gdm", "Xauthority"))) {
+          env.XAUTHORITY = path.join(runDir, "gdm", "Xauthority");
+        }
+      }
+    } catch (e) {}
+    if ((!env.XAUTHORITY || !fs.existsSync(env.XAUTHORITY)) && fs.existsSync(path.join(os.homedir(), ".Xauthority"))) {
+      env.XAUTHORITY = path.join(os.homedir(), ".Xauthority");
+    }
+  }
+  return env;
+}
+
+function execFileAsync(cmd, args, opts) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, Object.assign({ timeout: 2500 }, opts), (err, stdout, stderr) => {
+      resolve({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || ""), err });
+    });
+  });
+}
+
+async function configureLinuxDialogWindow(options = {}) {
+  if (process.platform !== "linux") {
+    return { ok: false, reason: "non-linux", pinned: currentWindowPinned, matched: 0 };
+  }
+  if (typeof options.pinned === "boolean") {
+    currentWindowPinned = options.pinned;
+    writeWindowPinnedPref(currentWindowPinned);
+  }
+  const pinned = currentWindowPinned;
+  const action = String(options.action || "init");
+  const env = getLinuxX11Env();
+
+  const rootRes = await execFileAsync("xprop", ["-root", "_NET_CLIENT_LIST"], { env });
+  if (!rootRes.ok) {
+    return { ok: false, reason: "xprop-root-failed", pinned, matched: 0 };
+  }
+  const wids = (rootRes.stdout.match(/0x[0-9a-fA-F]+/g) || []).filter((w) => /^0x[0-9a-fA-F]+$/i.test(w) && Number(w) > 0);
+  if (!wids.length) {
+    return { ok: true, pinned, matched: 0, mainWindow: null };
+  }
+
+  const infos = await Promise.all(wids.map(async (wid) => {
+    const r = await execFileAsync("xprop", ["-id", wid, "_NET_WM_NAME", "WM_NAME", "WM_CLASS", "WM_CLIENT_LEADER", "_NET_WM_PID"], { env });
+    if (!r.ok) return null;
+    const out = r.stdout;
+    const netNameMatch = /_NET_WM_NAME\([^)]*\)\s*=\s*"([^"]*)"/.exec(out);
+    const wmNameMatch = /WM_NAME\([^)]*\)\s*=\s*"([^"]*)"/.exec(out);
+    const title = (netNameMatch ? netNameMatch[1] : (wmNameMatch ? wmNameMatch[1] : "")).trim();
+    const classMatch = /WM_CLASS\([^)]*\)\s*=\s*"([^"]*)",\s*"([^"]*)"/.exec(out);
+    const resName = classMatch ? classMatch[1] : "";
+    const resClass = classMatch ? classMatch[2] : "";
+    const leaderMatch = /WM_CLIENT_LEADER\([^)]*\):\s*window id #\s*(0x[0-9a-fA-F]+)/.exec(out);
+    const clientLeader = leaderMatch ? leaderMatch[1] : "";
+    const pidMatch = /_NET_WM_PID\([^)]*\)\s*=\s*(\d+)/.exec(out);
+    const pid = pidMatch ? Number(pidMatch[1]) : 0;
+    return { wid, title, resName, resClass, clientLeader, pid };
+  }));
+
+  const valid = infos.filter(Boolean);
+  const dialogWindows = valid.filter((w) => /^(灵犀AI|Lingxi AI)/i.test(w.title));
+  const wpsMainCandidates = valid.filter((w) =>
+    !dialogWindows.includes(w)
+    && (
+      /^(wpsoffice|wps|et|wpp|wpspdf)$/i.test(w.resName)
+      || /^(wpsoffice|wps|et|wpp|wpspdf)$/i.test(w.resClass)
+      || /WPS Office|WPS 文字|WPS 表格|WPS 演示|WPS PDF/i.test(w.title)
+    )
+  );
+  const mainWps = wpsMainCandidates.find((w) => /^wpsoffice$/i.test(w.resClass) || /^wpsoffice$/i.test(w.resName))
+    || wpsMainCandidates[0]
+    || null;
+
+  if (!dialogWindows.length) {
+    return { ok: true, pinned, matched: 0, mainWindow: mainWps ? mainWps.wid : null };
+  }
+
+  const targetResName = (mainWps && mainWps.resName) || "wpsoffice";
+  const targetResClass = (mainWps && mainWps.resClass) || "wpsoffice";
+  const targetLeader = (mainWps && mainWps.clientLeader) || (mainWps && mainWps.wid) || "0x0";
+  const targetMainWid = (mainWps && mainWps.wid) || "0x0";
+  const targetPid = (mainWps && mainWps.pid) || 0;
+
+  // 使用 libX11 直接写入准确的 XA_WINDOW / XA_WM_HINTS / XA_STRING / XA_CARDINAL 原子类型，
+  // 从而让 Mutter 与 GNOME Shell WindowTracker 将弹窗识别为主 WPS 窗口的附属弹窗（不出现第二个 WPS 图标，也不触发 Dock 浮起）。
+  const pyScript = [
+    "import ctypes, sys",
+    "x11 = ctypes.CDLL('libX11.so.6')",
+    "x11.XOpenDisplay.restype = ctypes.c_void_p",
+    "x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]",
+    "x11.XInternAtom.restype = ctypes.c_ulong",
+    "x11.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]",
+    "x11.XDeleteProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]",
+    "x11.XSetTransientForHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]",
+    "dpy = x11.XOpenDisplay(None)",
+    "if not dpy: sys.exit(1)",
+    "XA_CARDINAL, XA_STRING, XA_WINDOW, XA_WM_HINTS, XA_WM_CLASS, XA_WM_TRANSIENT_FOR = 6, 31, 33, 35, 67, 68",
+    "a_leader = x11.XInternAtom(dpy, b'WM_CLIENT_LEADER', 0)",
+    "a_pid = x11.XInternAtom(dpy, b'_NET_WM_PID', 0)",
+    "res_name = sys.argv[1].encode('utf-8')",
+    "res_class = sys.argv[2].encode('utf-8')",
+    "leader_wid = int(sys.argv[3], 16)",
+    "main_wid = int(sys.argv[4], 16)",
+    "main_pid = int(sys.argv[5])",
+    "pinned = sys.argv[6] == '1'",
+    "cls_buf = ctypes.create_string_buffer(res_name + b'\\0' + res_class + b'\\0')",
+    "for raw_wid in sys.argv[7:]:",
+    "  wid = int(raw_wid, 16)",
+    "  x11.XChangeProperty(dpy, wid, XA_WM_CLASS, XA_STRING, 8, 0, cls_buf, len(res_name) + len(res_class) + 2)",
+    "  if leader_wid > 0:",
+    "    v_leader = ctypes.c_ulong(leader_wid)",
+    "    x11.XChangeProperty(dpy, wid, a_leader, XA_WINDOW, 32, 0, ctypes.byref(v_leader), 1)",
+    "    hints = (ctypes.c_ulong * 9)(0x43, 1, 1, 0, 0, 0, 0, 0, leader_wid)",
+    "    x11.XChangeProperty(dpy, wid, XA_WM_HINTS, XA_WM_HINTS, 32, 0, ctypes.byref(hints), 9)",
+    "  if main_pid > 0:",
+    "    v_pid = ctypes.c_ulong(main_pid)",
+    "    x11.XChangeProperty(dpy, wid, a_pid, XA_CARDINAL, 32, 0, ctypes.byref(v_pid), 1)",
+    "  if pinned and main_wid > 0:",
+    "    x11.XSetTransientForHint(dpy, wid, main_wid)",
+    "  else:",
+    "    x11.XDeleteProperty(dpy, wid, XA_WM_TRANSIENT_FOR)",
+    "x11.XFlush(dpy)",
+    "x11.XCloseDisplay(dpy)"
+  ].join("\n");
+
+  const dialogWidList = dialogWindows.map((w) => w.wid);
+  await execFileAsync(
+    "python3",
+    ["-c", pyScript, targetResName, targetResClass, targetLeader, targetMainWid, String(targetPid), pinned ? "1" : "0", ...dialogWidList],
+    { env }
+  );
+
+  for (const d of dialogWindows) {
+    await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", "add,skip_taskbar,skip_pager"], { env });
+    await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", "remove,modal"], { env });
+    await execFileAsync("wmctrl", ["-i", "-r", d.wid, "-b", pinned ? "add,above" : "remove,above"], { env });
+    if (action === "raise") {
+      await execFileAsync("wmctrl", ["-i", "-a", d.wid], { env });
+    }
+  }
+
+  return {
+    ok: true,
+    pinned,
+    matched: dialogWindows.length,
+    dialogWindows: dialogWidList,
+    mainWindow: mainWps ? mainWps.wid : null
+  };
+}
+
+function startLinuxDialogWatcher() {
+  if (process.platform !== "linux") return () => {};
+  let spy = null;
+  let stopped = false;
+  let knownWids = new Set();
+
+  const spawnSpy = () => {
+    if (stopped) return;
+    try {
+      const env = getLinuxX11Env();
+      spy = spawn("xprop", ["-spy", "-root", "_NET_CLIENT_LIST"], {
+        env,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      let buf = "";
+      spy.stdout.on("data", (chunk) => {
+        buf += chunk.toString();
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          const wids = line.match(/0x[0-9a-fA-F]+/g) || [];
+          const hasNew = wids.some((w) => !knownWids.has(w));
+          knownWids = new Set(wids);
+          if (hasNew) {
+            configureLinuxDialogWindow({ action: "spy" }).catch(() => {});
+            setTimeout(() => configureLinuxDialogWindow({ action: "spy-retry1" }).catch(() => {}), 70);
+            setTimeout(() => configureLinuxDialogWindow({ action: "spy-retry2" }).catch(() => {}), 220);
+          }
+        }
+      });
+      spy.on("error", () => {});
+      spy.on("exit", () => {
+        if (!stopped) setTimeout(spawnSpy, 3000);
+      });
+    } catch (e) {}
+  };
+
+  spawnSpy();
+  return () => {
+    stopped = true;
+    try { if (spy && !spy.killed) spy.kill("SIGTERM"); } catch (e) {}
+  };
+}
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -189,6 +413,38 @@ function start({ root, staticPort, proxyPort }) {
       return;
     }
 
+    // Linux 独立弹窗 X11 属性与置顶（Always-on-Top）控制接口：
+    // 支持 /window-ctl 与 /wps/window-ctl 等路径
+    if (pathname === "/window-ctl" || /^\/(wps|et|wpp|pdf)\/window-ctl$/.test(pathname)) {
+      const qs = new URLSearchParams(parsed.query || "");
+      const action = qs.get("action") || "init";
+      const pinnedParam = qs.get("pinned");
+      const hasPinned = pinnedParam === "1" || pinnedParam === "0" || pinnedParam === "true" || pinnedParam === "false";
+      const nextPinned = hasPinned ? (pinnedParam === "1" || pinnedParam === "true") : undefined;
+      if (action === "status" && !hasPinned) {
+        setCors(res);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, pinned: currentWindowPinned }));
+        return;
+      }
+      configureLinuxDialogWindow({ pinned: nextPinned, action })
+        .then((result) => {
+          if (action === "init" || action === "raise") {
+            setTimeout(() => configureLinuxDialogWindow({ action: `${action}-retry1` }).catch(() => {}), 80);
+            setTimeout(() => configureLinuxDialogWindow({ action: `${action}-retry2` }).catch(() => {}), 260);
+          }
+          setCors(res);
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(result));
+        })
+        .catch((err) => {
+          setCors(res);
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: false, pinned: currentWindowPinned, error: String(err && err.message || err) }));
+        });
+      return;
+    }
+
     // /wps/, /et/, /wpp/, /pdf/ 前缀路由
     const m = /^\/(wps|et|wpp|pdf)(\/.*)?$/.exec(pathname);
     if (!m) {
@@ -275,6 +531,7 @@ function start({ root, staticPort, proxyPort }) {
   let proxy = null;
   let proxyHealthPort = proxyPort;
   let stopProxyHealthMonitor = () => {};
+  const stopLinuxDialogWatcher = startLinuxDialogWatcher();
 
   const wireProxy = (stream, target, child) => {
     let buf = "";
@@ -347,6 +604,7 @@ function start({ root, staticPort, proxyPort }) {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`\n[serve] 关闭中（${reason}）...`);
+    try { stopLinuxDialogWatcher(); } catch (e) {}
     try { server.close(); } catch (e) {}
     killProxy();
     setTimeout(() => process.exit(0), 800);

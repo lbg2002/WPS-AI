@@ -886,6 +886,15 @@
     }
   }
 
+  function notifyLinuxDialogWindow(action) {
+    try {
+      if (typeof global.fetch !== "function") return;
+      const base = getUrlPath();
+      const endpoint = `${base}/window-ctl?action=${encodeURIComponent(action || "init")}&ts=${Date.now()}`;
+      global.fetch(endpoint, { method: "GET", cache: "no-store" }).catch(() => {});
+    } catch (e) {}
+  }
+
   function openTaskPaneAsDialogWithApp(app) {
     const url = `${getUrlPath()}/taskpane.html?pane=dialog`;
     const title = "灵犀AI";
@@ -902,18 +911,21 @@
     if (isDialogPaneLive(app)) {
       traceStatic("adapter.openDialog.reuse-live", url);
       debugLog("openTaskPaneAsDialog.reuse-live", { url, width, height });
+      notifyLinuxDialogWindow("raise");
       return true;
     }
     if (app && typeof app.ShowDialog === "function") {
       traceStatic("adapter.openDialog.app", url);
       debugLog("openTaskPaneAsDialog.app", { url, width, height });
       app.ShowDialog(url, title, width, height, false);
+      notifyLinuxDialogWindow("init");
       return true;
     }
     if (typeof global.wps?.ShowDialog === "function") {
       traceStatic("adapter.openDialog.wps", url);
       debugLog("openTaskPaneAsDialog.wps", { url, width, height });
       global.wps.ShowDialog(url, title, width, height, false);
+      notifyLinuxDialogWindow("init");
       return true;
     }
     traceStatic("adapter.openDialog.window", url);

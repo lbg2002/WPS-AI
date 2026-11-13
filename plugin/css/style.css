@@ -9843,3 +9843,57 @@ body { background: #f7f8fa; }
   border-color: var(--primary, #1a6dff);
   box-shadow: 0 0 0 2px rgba(26, 109, 255, 0.14);
 }
+
+/* 独立弹窗右上角置顶（Always-on-Top）按钮样式 */
+.window-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid #d8dee9;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.window-pin-btn:hover {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+  background: #eff6ff;
+}
+.window-pin-btn.active {
+  border-color: rgba(37, 99, 235, 0.38);
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--primary, #2563eb);
+  font-weight: 600;
+}
+.window-pin-btn .window-pin-icon {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.window-pin-btn.active .window-pin-icon {
+  transform: rotate(-32deg);
+  fill: currentColor;
+}
+.tab-bar-action.window-pin-btn {
+  gap: 4px;
+  padding: 4px 8px;
+  margin-left: 2px;
+}
+.tab-bar-action.window-pin-btn .window-pin-label {
+  display: inline !important;
+}
+.modal-header > .window-pin-btn,
+.settings-modal-header > .window-pin-btn,
+.conversation-menu-head > .window-pin-btn {
+  margin-left: auto;
+  margin-right: 6px;
+}
+.window-pin-btn.hidden {
+  display: none !important;
+}

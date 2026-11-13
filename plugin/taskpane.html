@@ -136,6 +136,13 @@
           </svg>
           <span>设置</span>
         </button>
+        <button type="button" id="windowPinBtn" class="tab-bar-action window-pin-btn active hidden" data-window-pin-btn title="窗口已置顶（修改 WPS 文字不会隐藏面板，点击取消置顶）" aria-label="置顶窗口" aria-pressed="true">
+          <svg class="window-pin-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 17v5"/>
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"/>
+          </svg>
+          <span class="window-pin-label" data-window-pin-label>已置顶</span>
+        </button>
       </nav>
 
       <section id="message" class="message hidden" role="status"></section>
@@ -1809,6 +1816,13 @@
             <h3 id="selectionPreviewTitle">选区预览</h3>
             <p id="selectionPreviewMeta" class="modal-subtitle">预览修改前后内容，确认后替换当前选区。</p>
           </div>
+          <button type="button" id="selectionPreviewPinBtn" class="window-pin-btn active hidden" data-window-pin-btn title="窗口已置顶（修改 WPS 文字不会隐藏面板，点击取消置顶）" aria-label="置顶窗口" aria-pressed="true">
+            <svg class="window-pin-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 17v5"/>
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"/>
+            </svg>
+            <span class="window-pin-label" data-window-pin-label>已置顶</span>
+          </button>
           <button class="modal-close" id="selectionPreviewCloseBtn" type="button" title="关闭">×</button>
         </div>
         <div class="modal-body selection-preview-body">

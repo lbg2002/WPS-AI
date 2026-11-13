@@ -369,6 +369,7 @@
       "presetPickerModal", "presetPickerList",
       // TaskPane 停靠/浮动切换
       "dockToggleBtn", "dockToggleIcon", "dockToggleLabel",
+      "windowPinBtn", "selectionPreviewPinBtn",
       "aiPanelTitle", "aiPanelHint", "chatSessionStats",
       "settingsSearchInput",
       "suggestedActions", "suggestedActionsList", "suggestedActionsClear",
@@ -3349,6 +3350,94 @@
       if (/Windows|Win32|Win64|WOW64/i.test(s)) return false;
       return /Mac|Macintosh|Mac OS X|Darwin|Linux|X11|CrOS/i.test(s);
     } catch (e) { return false; }
+  }
+
+  const WINDOW_PIN_STORAGE_KEY = "lingxi_window_pinned_v1";
+
+  function isStandaloneDialogWindow() {
+    try {
+      const qs = new URLSearchParams(global.location?.search || "");
+      const paneMode = qs.get("pane");
+      if (paneMode === "dialog") return true;
+      if (paneMode === "dock") return false;
+      if (qs.get("mode")) return true;
+      if (preferInlineWpsDialogs() && !global.WpsAiAddon?.getCurrentTaskPane?.()) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function initWindowPinControls() {
+    if (typeof document === "undefined") return;
+    const showPin = isStandaloneDialogWindow();
+    const templateBtn = els.selectionPreviewPinBtn || els.windowPinBtn || document.querySelector("[data-window-pin-btn]");
+    if (templateBtn) {
+      const headers = document.querySelectorAll(".modal-header, .settings-modal-header, .conversation-menu-head");
+      headers.forEach((header) => {
+        if (header.querySelector("[data-window-pin-btn]")) return;
+        const closeBtn = header.querySelector(".modal-close, [data-close-modal]");
+        if (!closeBtn) return;
+        const clone = templateBtn.cloneNode(true);
+        clone.removeAttribute("id");
+        header.insertBefore(clone, closeBtn);
+      });
+    }
+
+    let pinned = true;
+    try {
+      const saved = global.localStorage?.getItem(WINDOW_PIN_STORAGE_KEY);
+      if (saved === "0" || saved === "false") pinned = false;
+      else if (saved === "1" || saved === "true") pinned = true;
+    } catch (e) {}
+
+    const renderPinButtons = (isPinned) => {
+      const buttons = document.querySelectorAll("[data-window-pin-btn]");
+      buttons.forEach((btn) => {
+        btn.classList.toggle("hidden", !showPin);
+        btn.classList.toggle("active", Boolean(isPinned));
+        btn.setAttribute("aria-pressed", isPinned ? "true" : "false");
+        btn.title = isPinned
+          ? "窗口已置顶（修改 WPS 文字不会隐藏面板，点击取消置顶）"
+          : "置顶窗口（点击后修改 WPS 文字不会隐藏面板）";
+        const label = btn.querySelector("[data-window-pin-label]");
+        if (label) label.textContent = isPinned ? "已置顶" : "置顶";
+      });
+    };
+
+    const syncBackendPin = (action, isPinned) => {
+      if (!showPin || typeof global.fetch !== "function") return;
+      const url = `./window-ctl?action=${encodeURIComponent(action)}&pinned=${isPinned ? "1" : "0"}&ts=${Date.now()}`;
+      global.fetch(url, { method: "GET", cache: "no-store" })
+        .then((res) => (res && res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data.pinned === "boolean" && data.pinned !== pinned) {
+            pinned = data.pinned;
+            try { global.localStorage?.setItem(WINDOW_PIN_STORAGE_KEY, pinned ? "1" : "0"); } catch (e) {}
+            renderPinButtons(pinned);
+          }
+        })
+        .catch(() => {});
+    };
+
+    document.querySelectorAll("[data-window-pin-btn]").forEach((btn) => {
+      if (btn.dataset.pinBound === "1") return;
+      btn.dataset.pinBound = "1";
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        pinned = !pinned;
+        try { global.localStorage?.setItem(WINDOW_PIN_STORAGE_KEY, pinned ? "1" : "0"); } catch (e) {}
+        renderPinButtons(pinned);
+        syncBackendPin("pin", pinned);
+        showMessage(pinned ? "已开启窗口置顶：修改 WPS 文字不会隐藏面板。" : "已取消窗口置顶。", "info");
+      });
+    });
+
+    renderPinButtons(pinned);
+    if (showPin) {
+      syncBackendPin("init", pinned);
+      setTimeout(() => syncBackendPin("init", pinned), 220);
+      setTimeout(() => syncBackendPin("init", pinned), 750);
+    }
   }
 
   // 根据当前 TaskPane 停靠状态刷新「脱离/停靠」按钮的图标和文字
@@ -15675,6 +15764,7 @@
       showMessage(nowFloating ? "已切到浮动窗口。拖窗口边框调大小，再点一次回到右侧停靠。" : "已停靠到右侧。", "info");
     });
     refreshDockToggleUI();
+    initWindowPinControls();
     bindFloatingResizeHandles();
     document.querySelectorAll("[data-close-modal]").forEach((node) => {
       node.addEventListener("click", () => closeSettingsModal());

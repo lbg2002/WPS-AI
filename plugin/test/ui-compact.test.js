@@ -70,6 +70,20 @@ test("selection preview collapses prompt requirement by default and fills panel 
   assert.match(app, /els\.selectionPreviewPromptDetails\.open\s*=\s*Boolean\(userInstruction\.trim\(\)\)/);
 });
 
+test("standalone dialog provides top-right pin button and X11 dialog controller", () => {
+  const settingsBtnIdx = indexOfUniqueId("openSettingsModalBtn");
+  const tabPinBtnIdx = indexOfUniqueId("windowPinBtn");
+  const previewPinBtnIdx = indexOfUniqueId("selectionPreviewPinBtn");
+  const previewCloseBtnIdx = indexOfUniqueId("selectionPreviewCloseBtn");
+  assert.ok(tabPinBtnIdx > settingsBtnIdx, "windowPinBtn should sit in the top-right tab bar");
+  assert.ok(previewPinBtnIdx > 0 && previewPinBtnIdx < previewCloseBtnIdx, "selectionPreviewPinBtn should sit to the left of selectionPreviewCloseBtn");
+  assert.match(css, /\.window-pin-btn\.active/);
+  assert.match(app, /function initWindowPinControls\(/);
+  const serveSrc = fs.readFileSync(path.join(root, "tools/serve-permanent.js"), "utf8");
+  assert.match(serveSrc, /\/window-ctl/);
+  assert.match(serveSrc, /XSetTransientForHint/);
+});
+
 test("large browser scripts still parse after compact UI changes", () => {
   assert.doesNotThrow(() => new vm.Script(app, { filename: "app.js" }));
 });
