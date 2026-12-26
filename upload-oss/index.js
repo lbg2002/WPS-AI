@@ -290,6 +290,7 @@ async function main() {
 
   // ---- 2. plugin.zip + manifest.json （应用内自动更新）----
   let pluginUploadUrl = ''
+  let pluginSha256
   let pluginUploadSize = 0
   let manifestUploadUrl = ''
   if (opts.onlySiteManifest) {
@@ -336,6 +337,7 @@ async function main() {
       const { manifestPath, manifest } = buildManifest({
         version: pluginVersion,
         pluginUrl: previousManifest?.pluginUrl || buildPublicUrl(cfg, buildPluginZipKey(cfg, version)),
+        pluginSha256: previousManifest?.pluginSha256,
         pluginSize: Number(previousManifest?.pluginSize) || 0,
         outDir,
         changelog: previousManifest?.changelog,
@@ -392,6 +394,7 @@ async function main() {
       const r = await uploadFile(client, cfg, zipInfo.zipPath, pluginZipKey)
       pluginUploadUrl = r.url
       pluginUploadSize = r.size
+      pluginSha256 = require("crypto").createHash("sha256").update(fs.readFileSync(zipInfo.zipPath)).digest("hex")
     }
 
     // 生成 manifest（pluginUrl 指向刚上传的 plugin.zip）
@@ -408,6 +411,7 @@ async function main() {
         version,
         pluginUrl: pluginUploadUrl,
         pluginSize: pluginUploadSize,
+        pluginSha256,
         outDir: outDir2,
         previousCanary: previousManifestForUpdate?.canary || null,
         chromium: chromiumRuntimeConfig(cfg, previousManifestForUpdate),

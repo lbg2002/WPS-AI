@@ -278,7 +278,7 @@
       "authBadge",
       "brandVersion", "aboutVersion", "proxyStatusBadge", "pluginStartupOverlay", "updateAvailableBadge",
       "updateStatusBadge", "updateAutoCheckInput", "updateLastCheckedAt", "updateLatestVersion",
-      "updateChangelog", "updateCheckNowBtn", "updateDownloadBtn",
+      "updateCheckNowBtn",
       "message",
       // 整套 PPT 生成进度条
       "fullDeckProgress", "fullDeckProgressCount", "fullDeckProgressBarFill", "fullDeckProgressLabel",
@@ -298,7 +298,7 @@
       "svcStatusBody", "svcMemBadge", "svcStatusRefreshBtn",
       "cacheAutoCleanEnabled", "cacheAutoCleanMaxAge", "cacheAutoCleanMaxSize", "cacheAutoCleanStatus",
       // 灰度更新 UI
-      "updateChannelBadge", "canaryHeaderBadge", "aboutDeviceSn", "copyDeviceSnBtn",
+      "aboutDeviceSn", "copyDeviceSnBtn",
       "exportDiagBundleBtn",
       "aboutHomepageLink", "copyHomepageBtn",
       // 开发者工具（dev mode 才显示）
@@ -15446,14 +15446,13 @@
       });
       // 热更新 UI 绑定 + 初次渲染最近一次检查结果
       els.updateCheckNowBtn?.addEventListener("click", manuallyCheckForUpdate);
-      els.updateDownloadBtn?.addEventListener("click", downloadAndApplyUpdate);
       els.updateAutoCheckInput?.addEventListener("change", () => {
         currentSettings.updateAutoCheck = !!els.updateAutoCheckInput.checked;
         try { persistSettings(); } catch (e) {}
       });
       try {
         const cached = global.WpsAiUpdater?.getLastCheck?.();
-        if (cached?.result) renderUpdateUi(cached.result);
+        if (cached?.result?.channel === "stable") renderUpdateUi(cached.result);
       } catch (e) {}
       // 设备 SN：默认隐藏（避免普通用户在程序信息面板里被一长串字符迷惑），
       // 双击版本号才展开 + 懒拉取。展开后状态记录在 dataset 上，避免重复请求 proxy。
@@ -15632,8 +15631,6 @@
 
     // 顶栏「新版本」呼吸徽章：直接跳设置→程序信息，让用户看 changelog + 下载
     els.updateAvailableBadge?.addEventListener("click", () => openSettingsAsDialog("about", "about-update"));
-    // 顶栏灰度徽章：同样跳到程序信息，让用户知道自己在灰度通道
-    els.canaryHeaderBadge?.addEventListener("click", () => openSettingsAsDialog("about", "about-update"));
 
     // 停靠/浮动 切换按钮。Mac/Linux 主面板已是浮窗，直接隐藏该按钮（无需脱离/停靠）。
     if (preferFloatingPanel()) els.dockToggleBtn?.classList.add("hidden");
@@ -15935,9 +15932,10 @@
   }
 
   // ============ 热更新 UI ============
-  let _latestManifest = null; // 最近一次 checkForUpdate 返回的 manifest，下载用
+  let updateBusy = false;
+  let restartPending = false;
 
-  function renderUpdateUi(result, opts) {
+  function renderUpdateUi(result) {
     // result = { current, latest, updateAvailable, manifest, checkedAt, channel, canaryReason, deviceSn } | null
     // 顶栏「新版本」呼吸徽章：在主 TaskPane（非 dialog）展示，点了跳设置→程序信息
     if (els.updateAvailableBadge) {
@@ -15948,34 +15946,11 @@
       }
     }
     if (!els.updateStatusBadge) return;
-    // 通道徽章一直渲染（即使没检查过也告诉用户当前在哪条通道）
-    const channel = result?.channel || "stable";
-    if (els.updateChannelBadge) {
-      els.updateChannelBadge.textContent = channel === "canary"
-        ? (result?.canaryReason === "rollout" ? "canary (rollout)" : "canary (whitelist)")
-        : "stable";
-      els.updateChannelBadge.className = "badge " + (channel === "canary" ? "badge-warning" : "badge-muted");
-      els.updateChannelBadge.title = channel === "canary"
-        ? "你的设备 SN 在灰度白名单内或落在 rollout 百分比内，会优先拿到 canary 版本"
-        : "你走正式通道。灰度版本在 SN 进白名单后才会拿到";
-    }
-    // 主头栏灰度提示：canary 用户平时看不到自己在灰度通道，出了问题排障困难；
-    // 用 header 徽章明示，点了跳到设置 → 程序信息看详情
-    if (els.canaryHeaderBadge) {
-      const showCanary = channel === "canary";
-      els.canaryHeaderBadge.classList.toggle("hidden", !showCanary);
-      if (showCanary) {
-        const reason = result?.canaryReason === "rollout" ? "rollout" : "whitelist";
-        els.canaryHeaderBadge.title = `你正在使用灰度（canary/${reason}）版本。点击进设置 → 程序信息查看详情 / 回退。`;
-      }
-    }
     if (!result) {
       els.updateStatusBadge.textContent = "未检查";
       els.updateStatusBadge.className = "badge badge-muted";
       if (els.updateLastCheckedAt) els.updateLastCheckedAt.textContent = "—";
       if (els.updateLatestVersion) els.updateLatestVersion.textContent = "—";
-      if (els.updateChangelog) els.updateChangelog.style.display = "none";
-      if (els.updateDownloadBtn) els.updateDownloadBtn.style.display = "none";
       return;
     }
     if (els.updateLastCheckedAt) {
@@ -15986,71 +15961,54 @@
     if (result.updateAvailable) {
       els.updateStatusBadge.textContent = "有新版本";
       els.updateStatusBadge.className = "badge badge-warning";
-      _latestManifest = result.manifest;
-      if (els.updateChangelog && result.manifest?.changelog) {
-        els.updateChangelog.textContent = result.manifest.changelog;
-        els.updateChangelog.style.display = "block";
-      } else if (els.updateChangelog) {
-        els.updateChangelog.style.display = "none";
-      }
-      if (els.updateDownloadBtn) els.updateDownloadBtn.style.display = "";
     } else {
       els.updateStatusBadge.textContent = "已是最新";
       els.updateStatusBadge.className = "badge badge-success";
-      _latestManifest = null;
-      if (els.updateChangelog) els.updateChangelog.style.display = "none";
-      if (els.updateDownloadBtn) els.updateDownloadBtn.style.display = "none";
     }
+  }
+
+  function offerSoftwareUpdate(result) {
+    const dialog = document.getElementById("softwareUpdateDialog");
+    const notes = String(result.manifest.changelog || "").trim() || "此版本未提供更新说明。";
+    if (!dialog?.showModal) {
+      return global.confirm(`灵犀 AI v${result.current} → v${result.latest}\n\n${notes}\n\n立即更新？安装后请重启 WPS。`);
+    }
+    dialog.querySelector("h2").textContent = `灵犀 AI v${result.latest}`;
+    dialog.querySelector("small").textContent = `当前版本 v${result.current} · 更新后请重启 WPS`;
+    dialog.querySelector("p").textContent = notes;
+    return new Promise(resolve => {
+      dialog.returnValue = "";
+      dialog.onclose = () => resolve(dialog.returnValue === "install");
+      dialog.showModal();
+    });
   }
 
   async function manuallyCheckForUpdate() {
-    if (!global.WpsAiUpdater) {
-      showMessage("热更新模块未加载", "error");
-      return;
-    }
-    if (els.updateCheckNowBtn) els.updateCheckNowBtn.disabled = true;
+    if (updateBusy || restartPending) return;
+    const btn = els.updateCheckNowBtn;
+    updateBusy = true;
+    btn.disabled = true;
+    btn.textContent = "正在检查…";
+    let installing = false;
     try {
-      const result = await global.WpsAiUpdater.checkForUpdate({ force: true });
+      const result = await global.WpsAiUpdater.checkForUpdate({ force: true, stableOnly: true });
       renderUpdateUi(result);
-      if (result.updateAvailable) {
-        showMessage(`发现新版本 v${result.latest}（当前 v${result.current}）`, "success");
-      } else {
-        showMessage(`已是最新（v${result.current}）`, "info");
-      }
-    } catch (e) {
-      showMessage(`检查更新失败：${e?.message || e}`, "error");
-    } finally {
-      if (els.updateCheckNowBtn) els.updateCheckNowBtn.disabled = false;
-    }
-  }
-
-  async function downloadAndApplyUpdate() {
-    if (!_latestManifest) {
-      showMessage("没有可下载的更新（先点检查更新）", "info");
-      return;
-    }
-    if (!confirm(`即将下载并安装 v${_latestManifest.version}。\n\n安装会覆盖当前插件文件，完成后需要重启 WPS 让新版本生效。继续吗？`)) return;
-    const btn = els.updateDownloadBtn;
-    if (btn) { btn.disabled = true; btn.textContent = "下载中…"; }
-    try {
-      const r = await global.WpsAiUpdater.downloadAndApply(_latestManifest, (p) => {
-        if (btn && p.step === "extract") btn.textContent = "解压中…";
-        if (btn && p.step === "done") btn.textContent = "已完成";
+      if (!result.updateAvailable || !await offerSoftwareUpdate(result)) return;
+      installing = true;
+      await global.WpsAiUpdater.downloadAndApply(result.manifest, p => {
+        btn.textContent = p.step === "download" ? "正在下载…" : "正在校验并安装…";
       });
-      showMessage(r?.message || "更新已安装，请重启 WPS。", "success", { duration: 8000 });
-      // 自动开始检查 → 渲染会清掉「有新版本」状态（也可下次启动时清掉）
-      try { global.WpsAiUpdater.clearCache(); } catch (e) {}
-      // 立即刷 header / about 里的版本号，让用户不用等重启也能看到新版本落地
-      // （文件已被覆盖，fetch 加了时间戳能拿到新 package.json）
-      try { await loadVersionInfo(); } catch (e) {}
+      restartPending = true;
+      global.WpsAiUpdater.clearCache();
+      renderUpdateUi(null);
+      if (els.updateStatusBadge) els.updateStatusBadge.textContent = "已安装，请重启 WPS";
+      showMessage("更新已安装，请重启 WPS。", "success", { duration: 8000 });
     } catch (e) {
-      showMessage(`安装失败：${e?.message || e}`, "error");
+      showMessage(`${installing ? "安装" : "检查更新"}失败：${e?.message || e}`, "error");
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "下载并安装";
-        btn.style.display = "none"; // 安装完成隐藏，下次有新版再出现
-      }
+      updateBusy = false;
+      btn.disabled = restartPending;
+      btn.textContent = restartPending ? "等待重启" : "检查更新";
     }
   }
 
@@ -16059,7 +16017,8 @@
     if (!currentSettings?.updateAutoCheck) return;
     if (!global.WpsAiUpdater) return;
     try {
-      const result = await global.WpsAiUpdater.checkForUpdate({ force: false });
+      const result = await global.WpsAiUpdater.checkForUpdate({ force: false, stableOnly: true });
+      if (updateBusy || restartPending) return;
       renderUpdateUi(result);
       if (result.updateAvailable) {
         // 顶部一条不打扰的提示

@@ -77,10 +77,6 @@
           </div>
         </div>
         <div class="header-controls">
-          <span id="canaryHeaderBadge" class="badge badge-warning canary-header-badge hidden" title="你正在使用灰度版本，遇到问题可去「设置 → 程序信息」查看 / 回退">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 14.3l-4.8 2.6.9-5.4L4.2 7.7l5.4-.8L12 2z"/></svg>
-            <span>灰度</span>
-          </span>
           <span id="authBadge" class="badge badge-muted" title="登录/服务状态">未配置</span>
         </div>
       </header>
@@ -592,7 +588,7 @@
                 </div>
                 <div class="settings-subtabs" data-settings-subtabs="about" role="tablist" aria-label="程序信息区域">
                   <button type="button" data-subtab-target="about-basic" class="settings-subtab-btn active" role="tab" aria-selected="true">基本信息</button>
-                  <button type="button" data-subtab-target="about-update" class="settings-subtab-btn" role="tab" aria-selected="false">版本更新</button>
+                  <button type="button" data-subtab-target="about-update" class="settings-subtab-btn" role="tab" aria-selected="false">软件更新</button>
                   <button type="button" data-subtab-target="about-cache" class="settings-subtab-btn" role="tab" aria-selected="false">缓存管理</button>
                   <button type="button" data-subtab-target="about-dev" class="settings-subtab-btn" role="tab" aria-selected="false">开发工具</button>
                 </div>
@@ -652,8 +648,7 @@
                   <!-- 热更新 -->
                   <div class="config-card update-card">
                     <div class="update-card-head">
-                      <span class="update-card-title">版本更新</span>
-                      <span id="updateChannelBadge" class="badge badge-muted" title="stable=正式 / canary=灰度">stable</span>
+                      <span class="update-card-title">软件更新</span>
                       <span id="updateStatusBadge" class="badge badge-muted">未检查</span>
                     </div>
                     <div class="update-meta">
@@ -666,15 +661,13 @@
                         <span id="updateLastCheckedAt" class="update-meta-val">—</span>
                       </div>
                     </div>
-                    <div id="updateChangelog" class="update-changelog"></div>
                     <div class="update-actions">
                       <label class="field-row update-autocheck">
                         <input id="updateAutoCheckInput" type="checkbox" />
                         <span>启动时自动检查</span>
                       </label>
                       <div class="update-actions-spacer"></div>
-                      <button id="updateCheckNowBtn" class="ghost-btn" type="button">立即检查</button>
-                      <button id="updateDownloadBtn" class="primary-btn" type="button" style="display:none">下载并安装</button>
+                      <button id="updateCheckNowBtn" class="ghost-btn" type="button">检查更新</button>
                     </div>
                   </div>
                 </div>
@@ -1924,5 +1917,16 @@
         document.write('<script src="./main.js' + (dev ? '?v=' + Date.now() : '') + '"><\/script>');
       })();
     </script>
-  </body>
+    <dialog id="softwareUpdateDialog" aria-labelledby="softwareUpdateTitle" style="background:var(--card-bg,Canvas);color:var(--text,CanvasText);width:min(350px,78vw);padding:22px;border:0;border-radius:20px;box-shadow:0 16px 58px #0003">
+    <form method="dialog">
+      <h2 id="softwareUpdateTitle" style="font-size:19px;margin:0 0 6px"></h2>
+      <small style="opacity:.75"></small>
+      <p tabindex="0" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;line-height:1.6;margin:18px 0"></p>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button class="ghost-btn" value="later" autofocus>稍后</button>
+        <button class="primary-btn" value="install">立即更新</button>
+      </div>
+    </form>
+  </dialog>
+</body>
 </html>

@@ -27,7 +27,7 @@ function extractChangelog(version) {
   if (!fs.existsSync(fp)) return ''
   const raw = fs.readFileSync(fp, 'utf8')
   // 兼容 "## v1.4.0" / "## 1.4.0" 两种写法
-  const re = new RegExp(`##\\s+v?${version.replace(/\./g, '\\.')}\\b([\\s\\S]*?)(?=\\n##\\s+v?\\d|$)`, 'i')
+  const re = new RegExp(`##\\s+v?${version.replace(/\./g, '\\.')}(?![-+.\\w])([\\s\\S]*?)(?=\\n##\\s+v?\\d|$)`, 'i')
   const m = raw.match(re)
   if (!m) return ''
   return m[1].trim().slice(0, 2000) // 截断，避免 manifest 过大
@@ -67,7 +67,7 @@ function buildDownloads({ urls = {}, sizes = {}, filenames = {}, previous = {} }
   return downloads
 }
 
-function buildManifest({ version, pluginUrl, pluginSize, outDir, changelog, downloads, previousCanary, chromium }) {
+function buildManifest({ version, pluginUrl, pluginSize, pluginSha256, outDir, changelog, downloads, previousCanary, chromium }) {
   fs.mkdirSync(outDir, { recursive: true })
   const cl = changelog != null ? changelog : extractChangelog(version)
   const manifest = {
@@ -77,6 +77,7 @@ function buildManifest({ version, pluginUrl, pluginSize, outDir, changelog, down
     channel: 'stable',
     pluginUrl,
     pluginSize,
+    pluginSha256,
     changelog: cl,
     minWpsVersion: { windows: '12.0', mac: '5.0' },
     downloads: buildDownloads(downloads)

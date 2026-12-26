@@ -211,7 +211,7 @@
     if (!force) {
       try {
         const cached = JSON.parse(global.WpsAiStore.getItem(LAST_CHECK_KEY) || "null");
-        if (cached && Date.now() - cached.ts < CHECK_COOLDOWN_MS && cached.result?.current === current) {
+        if (cached && Date.now() - cached.ts < CHECK_COOLDOWN_MS && cached.result?.current === current && (!opts?.stableOnly || cached.result.channel === "stable")) {
           return cached.result;
         }
       } catch (e) {}
@@ -219,9 +219,13 @@
     // 并行拉 manifest + 取 deviceSn（互相独立，不需要串行）
     const [manifest, deviceSn] = await Promise.all([
       fetchManifest(manifestUrl),
-      getDeviceSn()
+      opts?.stableOnly ? "" : getDeviceSn()
     ]);
-    const target = pickChannelTarget(manifest, deviceSn);
+    if (opts?.stableOnly && (!/^\d+\.\d+\.\d+$/.test(manifest?.version) ||
+        (manifest.channel && manifest.channel !== "stable") || current === "0.0.0")) {
+      throw new Error("无法确认当前版本或正式版信息");
+    }
+    const target = pickChannelTarget(opts?.stableOnly ? {...manifest, canary: null} : manifest, deviceSn);
     const latest = target.version || "0.0.0";
     const diff = compareVersions(latest, current);
     // 关键：为了让 downloadAndApply 拿到正确的 url/size/version，把 target 字段覆盖
@@ -230,6 +234,7 @@
       version: target.version,
       pluginUrl: target.pluginUrl,
       pluginSize: target.pluginSize,
+      pluginSha256: target.channel === "stable" ? manifest.pluginSha256 : manifest.canary?.pluginSha256,
       changelog: target.changelog || manifest?.changelog || ""
     });
     const result = {
@@ -253,6 +258,10 @@
   // 下载 + 解压更新。返回 { ok, restartRequired, message } 让 UI 提示用户重启 WPS。
   async function downloadAndApply(manifest, onProgress) {
     if (!manifest?.pluginUrl) throw new Error("manifest 缺 pluginUrl");
+    if (new URL(manifest.pluginUrl).protocol !== "https:" || !Number.isSafeInteger(manifest.pluginSize) ||
+        manifest.pluginSize <= 0 || !/^[0-9a-f]{64}$/i.test(manifest.pluginSha256)) {
+      throw new Error("发布包缺少有效的安全下载地址、大小或 SHA-256，已停止安装");
+    }
     if (typeof onProgress === "function") onProgress({ step: "download", percent: 0 });
     // 1) proxy 下载 plugin.zip
     let downloadResp;
@@ -271,13 +280,16 @@
     }
     const dl = await downloadResp.json();
     if (!dl?.ok || !dl?.zipPath) throw new Error(dl?.error || "下载未返回 zipPath");
+    if (dl.size !== manifest.pluginSize || dl.sha256 !== manifest.pluginSha256.toLowerCase()) {
+      throw new Error("下载包校验失败，已停止安装");
+    }
     if (typeof onProgress === "function") onProgress({ step: "extract", percent: 50 });
 
     // 2) proxy 解压覆盖 plugin 目录
     const applyResp = await fetch(`${PROXY_BASE()}/update/apply`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ zipPath: dl.zipPath })
+      body: JSON.stringify({ zipPath: dl.zipPath, sha256: dl.sha256, version: manifest.version })
     });
     const ap = await applyResp.json().catch(() => ({}));
     if (!applyResp.ok || !ap?.ok) {

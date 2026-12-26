@@ -1497,6 +1497,10 @@ async function extractPdfText(filePath) {
   return result;
 }
 
+// 只信任从正式发布地址读取的清单，下载和覆盖时均核对同一份发布信息。
+const UPDATE_MANIFEST_URL = "https://llteac-file.oss-cn-hangzhou.aliyuncs.com/wps-ai/manifest.json";
+let stableRelease = null;
+
 const server = http.createServer(async (req, res) => {
   const { method, url: reqUrl } = req;
   const parsedUrl = new URL(reqUrl, `http://localhost:${PROXY_PORT}`);
@@ -2270,6 +2274,13 @@ const server = http.createServer(async (req, res) => {
       let manifest;
       try { manifest = JSON.parse(text); }
       catch (e) { sendJson(res, 500, { ok: false, error: "manifest 不是合法 JSON: " + e.message }); return; }
+      if (url === UPDATE_MANIFEST_URL) {
+        stableRelease = manifest && (!manifest.channel || manifest.channel === "stable") &&
+          /^\d+\.\d+\.\d+$/.test(manifest.version) &&
+          /^[a-f0-9]{64}$/i.test(manifest.pluginSha256) &&
+          Number.isSafeInteger(manifest.pluginSize) && manifest.pluginSize > 0
+          ? { ...manifest, pluginSha256: manifest.pluginSha256.toLowerCase() } : null;
+      }
       sendJson(res, 200, { ok: true, manifest, fetchedAt: Date.now() });
     } catch (e) {
       sendJson(res, 502, { ok: false, error: e?.message || String(e) });
@@ -2285,6 +2296,9 @@ const server = http.createServer(async (req, res) => {
       const url = String(json.url || "").trim();
       const expectedSize = Number(json.expectedSize) || 0;
       if (!url) { sendJson(res, 400, { ok: false, error: "url 必填" }); return; }
+      const release = stableRelease;
+      if (!release || url !== release.pluginUrl || new URL(url).protocol !== "https:" ||
+          expectedSize !== release.pluginSize) throw new Error("请重新检查正式版更新");
       // 下载到 ~/.lingxi-ai/updates/<ts>.zip
       const UPDATE_DIR = path.join(os.homedir(), ".lingxi-ai", "updates");
       fs.mkdirSync(UPDATE_DIR, { recursive: true });
@@ -2308,11 +2322,18 @@ const server = http.createServer(async (req, res) => {
       });
       const st = fs.statSync(zipPath);
       if (expectedSize > 0 && st.size !== expectedSize) {
-        // 大小不匹配警告但不失败（manifest 元数据可能不准）
-        console.warn(`[proxy] /update/download 大小不匹配: expected=${expectedSize} actual=${st.size}`);
+        fs.unlinkSync(zipPath);
+        throw new Error("更新包大小不符");
+      }
+      const hash = crypto.createHash("sha256");
+      for await (const chunk of fs.createReadStream(zipPath)) hash.update(chunk);
+      const sha256 = hash.digest("hex");
+      if (sha256 !== release.pluginSha256) {
+        fs.unlinkSync(zipPath);
+        throw new Error("更新包 SHA-256 校验失败");
       }
       console.log(`[proxy] /update/download → ${zipPath} (${st.size} bytes)`);
-      sendJson(res, 200, { ok: true, zipPath, size: st.size });
+      sendJson(res, 200, { ok: true, zipPath, size: st.size, sha256 });
     } catch (e) {
       sendJson(res, 502, { ok: false, error: e?.message || String(e) });
     }
@@ -2330,6 +2351,14 @@ const server = http.createServer(async (req, res) => {
       const zipPath = String(json.zipPath || "").trim();
       if (!zipPath || !fs.existsSync(zipPath)) {
         sendJson(res, 400, { ok: false, error: "zipPath 不存在: " + zipPath }); return;
+      }
+      const updateDir = path.join(os.homedir(), ".lingxi-ai", "updates");
+      if (!stableRelease || stableRelease.pluginSha256 !== json.sha256 ||
+          stableRelease.version !== json.version ||
+          path.dirname(path.resolve(zipPath)) !== updateDir || !/^plugin-\d+\.zip$/.test(path.basename(zipPath)) ||
+          !fs.lstatSync(zipPath).isFile() || !/^[a-f0-9]{64}$/.test(json.sha256) ||
+          crypto.createHash("sha256").update(fs.readFileSync(zipPath)).digest("hex") !== json.sha256) {
+        throw new Error("更新包校验失败");
       }
       // 目标目录 = 当前 plugin 根（proxy-server.js 在 plugin/tools/, 上一级即 plugin/）
       const pluginRoot = path.resolve(__dirname, "..");
@@ -2355,6 +2384,11 @@ const server = http.createServer(async (req, res) => {
         if (fs.existsSync(path.join(inner, "manifest.json")) || fs.existsSync(path.join(inner, "taskpane.html"))) {
           sourceRoot = inner;
         }
+      }
+      const pkg = JSON.parse(fs.readFileSync(path.join(sourceRoot, "package.json"), "utf8"));
+      if (!json.version || pkg.version !== json.version || !fs.existsSync(path.join(sourceRoot, "taskpane.html"))) {
+        fs.rmSync(tmpExtract, {recursive: true, force: true});
+        throw new Error("插件版本或文件不匹配");
       }
       // 不允许覆盖 oss config / settings 等敏感本地文件——zip 不该包含它们，但加白名单兜底
       const KEEP_LOCAL = new Set([".git", "node_modules", "runtime"]);
